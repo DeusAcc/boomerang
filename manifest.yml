@@ -1,0 +1,140 @@
+modules:
+  jira:issueContext:
+    - key: boomerang-context
+      resource: ui
+      resolver:
+        function: resolver
+      title: Boomerang
+      label: Comes back?
+  jira:projectPage:
+    - key: boomerang-project
+      resource: ui
+      resolver:
+        function: resolver
+      title: Boomerang
+  jira:globalPage:
+    - key: boomerang-home
+      resource: ui
+      resolver:
+        function: resolver
+      title: Boomerang
+      layout: basic
+  jira:workflowValidator:
+    - key: boomerang-close-gate
+      name: Boomerang close gate
+      description: Stops a work item from moving to Done while the checks Boomerang asked for (from similar work items that came back) are still open. Close anyway from the Boomerang panel.
+      function: close-gate
+  llm:
+    - key: boomerang-llm
+      model:
+        - claude
+  trigger:
+    - key: boomerang-issue-events
+      function: on-issue-event
+      events:
+        - avi:jira:updated:issue
+        - avi:jira:commented:issue
+  jira:entityProperty:
+    - key: boomerang-issue-property
+      entityType: issue
+      propertyKey: boomerang
+      values:
+        - path: reopens
+          type: number
+          searchAlias: boomerangReopens
+        - path: lastCause
+          type: string
+          searchAlias: boomerangCause
+        - path: lastReopenedAt
+          type: date
+          searchAlias: boomerangReopenedAt
+        - path: guardOpen
+          type: number
+          searchAlias: boomerangGuardOpen
+  rovo:agent:
+    - key: boomerang-agent
+      name: Boomerang
+      description: Shows which work items like the one you are closing came back
+        after Done and why, turns those cases into checks, and explains why a
+        project reopens work (rates, causes, rework cost), from the project's real
+        history.
+      prompt: resource:agent-prompt;prompt.txt
+      conversationStarters:
+        - Did work like this come back after Done?
+        - Why does this project reopen so much?
+        - What should I check before closing this?
+        - Guard this before I close it
+      actions:
+        - get-reopen-risk
+        - explain-project-reopens
+        - guard-work-item
+  action:
+    - key: get-reopen-risk
+      name: Get reopen risk of a work item
+      function: action-reopen-risk
+      actionVerb: GET
+      description: |
+        Reopen risk (high, medium, low, none) of one Jira work item, from similar closed work items in its project and how often they came back after Done. Returns why they came back, past cases and what to check before closing. Descriptive, not a forecast.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, e.g. BOOM-37. Leave empty to use the work
+            item the user is looking at.
+    - key: explain-project-reopens
+      name: Explain why a project reopens work
+      function: action-project-reopens
+      actionVerb: GET
+      description: |
+        Why work items in one Jira project get reopened after Done: reopen rate, estimated rework days, top causes with example work items, the most reopened components, types and epics, and the trend over time.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, e.g. BOOM. Leave empty to use the current
+            project.
+    - key: guard-work-item
+      name: Guard a work item before closing
+      function: action-guard
+      actionVerb: UPDATE
+      description: |
+        Guards one Jira work item before closing: writes checks drawn from why similar work items came back (citing their keys) and a comment. Jira then refuses Done until the checks are ticked, or someone uses Close anyway.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, e.g. BOOM-37. Leave empty to use the work
+            item the user is looking at.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-issue-event
+      handler: index.onIssueEvent
+    - key: close-gate
+      handler: index.closeGate
+    - key: action-reopen-risk
+      handler: index.actionReopenRisk
+    - key: action-project-reopens
+      handler: index.actionProjectReopens
+    - key: action-guard
+      handler: index.actionGuardWorkItem
+resources:
+  - key: ui
+    path: resources/ui/build
+  - key: agent-prompt
+    path: resources/agent
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - manage:jira-project
+    - manage:jira-configuration
+    - storage:app
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/0f8af956-087a-45aa-9959-0f150420cecd
